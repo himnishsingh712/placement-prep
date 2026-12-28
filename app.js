@@ -103,7 +103,7 @@ function val(c) { const b = model(); const x = fx({ company: c.name, tier: c.tie
 const band = v => v >= 24 ? 'Super dream' : v >= 20 ? 'Dream' : v >= 18 ? 'Good' : v >= 16 ? 'Below floor' : 'Weak';
 
 /* ---------- role category detection ---------- */
-const CATKW = [['consult', /consult|strategy analyst|advisory/], ['product', /product (manager|marketing)|\bapm\b|\bpmm\b/], ['cs', /customer success|client success|account manager/], ['digital', /digital|performance|seo|sem|paid media/], ['growth', /growth|acquisition|retention/], ['category', /category|merchandis/], ['brand', /brand|marketing manager|marketing/], ['mt', /trainee|\bmt\b|leadership program|rotational|graduate/], ['b2b', /key account|enterprise sales|b2b|business development|sales manager/], ['field', /area sales|territory|sales officer|field/], ['finance', /branch|relationship manager|credit|loan/], ['media', /media|planner|agency|client servicing/], ['research', /research|insight/], ['gm', /operations|business manager|\bops\b/]];
+const CATKW = [['b2b',/\b(?:key|strategic) accounts? manager|sales development (?:representative|rep)|\bsdr\b/],['consult', /consult|strategy analyst|advisory/], ['product', /product (manager|marketing|owner|lead)|\bapm\b|\bpmm\b/], ['cs', /customer success|client success|account manager/], ['digital', /digital|performance|seo|sem|paid media/], ['growth', /growth|acquisition|retention/], ['category', /category|merchandis/], ['brand', /brand|marketing manager|marketing/], ['mt', /trainee|\bmt\b|leadership program|rotational|graduate/], ['b2b', /key account|enterprise sales|b2b|business development|sales manager/], ['field', /area sales|territory|sales officer|field/], ['finance', /branch|relationship manager|credit|loan/], ['media', /media|planner|agency|client servicing/], ['research', /research|insight/], ['gm', /operations|business manager|\bops\b/]];
 function detectCat(role, jd) { const r = String(role || '').toLowerCase(); for (const [k, re] of CATKW) if (re.test(r)) return k; const j = String(jd || '').toLowerCase().slice(0, 1500); for (const [k, re] of CATKW) if (re.test(j)) return k; return 'brand' }
 
 /* ---------- JD reading (free, on device) ---------- */
@@ -235,11 +235,23 @@ function parseImport(txt) {
   const clean = h => String(h || '').replace(/<\s*(script|iframe|style|object|embed)[\s\S]*?>[\s\S]*?(<\s*\/\s*\1\s*>|$)/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/javascript:/gi, '');
   const str = x => typeof x === 'string' ? x : '';
   const cv = {};
-  if (Array.isArray(d.pointers) && d.pointers.length) cv.pointers = d.pointers.filter(p => p && str(p.t)).slice(0, 80).map((p, i) => ({ id: str(p.id) || 'P' + (i + 1), s: str(p.s) || 'Resume', t: str(p.t), k: str(p.k), q: Array.isArray(p.q) ? p.q.map(str).filter(Boolean).slice(0, 8) : [], defend: str(p.defend), star: Array.isArray(p.star) ? p.star.filter(x => Array.isArray(x) && x.length === 2).map(x => [str(x[0]), str(x[1])]) : undefined }));
+  if (Array.isArray(d.pointers) && d.pointers.length) cv.pointers = d.pointers.filter(p => p && str(p.t).trim()).slice(0, 80).map((p, i) => ({ id: str(p.id) || 'P' + (i + 1), s: str(p.s) || 'Resume', t: str(p.t), k: str(p.k), q: Array.isArray(p.q) ? p.q.map(str).filter(Boolean).slice(0, 8) : [], defend: str(p.defend), star: Array.isArray(p.star) ? p.star.filter(x => Array.isArray(x) && x.length === 2).map(x => [str(x[0]), str(x[1])]) : undefined }));
+  if (cv.pointers) {
+    const ids = new Set();
+    for (const p of cv.pointers) {
+      p.id = p.id.trim();
+      if (!p.id || ids.has(p.id)) return {err:'Each claim needs a unique ID. Check duplicate or empty IDs.'};
+      ids.add(p.id);
+    }
+  }
   if (d.map && typeof d.map === 'object') { cv.map = {}; Object.entries(d.map).forEach(([k, v]) => { if (Array.isArray(v)) cv.map[k] = v.map(str).filter(Boolean) }) }
   if (d.hr && typeof d.hr === 'object') { cv.hr = { ...((P.cv && P.cv.hr) || {}) }; Object.entries(d.hr).forEach(([k, v]) => { if (str(v)) cv.hr[k] = '<p>' + esc(str(v)).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>') + '</p>' }) }
-  if (Array.isArray(d.bank)) cv.bank = d.bank.filter(x => x && (x.kind === 'case' || x.kind === 'guess') && str(x.q) && str(x.how)).slice(0, 30).map((x, i) => ({ id: str(x.id) || 'b' + i, kind: x.kind, cat: str(x.cat) || 'From your CV', co: Array.isArray(x.co) ? x.co.map(str) : [], q: str(x.q), how: clean(x.how) }));
+  if (Array.isArray(d.bank)) cv.bank = d.bank.filter(x => x && (x.kind === 'case' || x.kind === 'guess') && str(x.q).trim() && str(x.how).trim()).slice(0, 30).map((x, i) => ({ id: str(x.id) || 'b' + i, kind: x.kind, cat: str(x.cat) || 'From your CV', co: Array.isArray(x.co) ? x.co.map(str) : [], q: str(x.q), how: clean(x.how) }));
   if (!cv.pointers && !cv.hr && !cv.bank) return { err: 'Nothing to import: the JSON has no pointers, hr or bank.' };
+  if (!cv.pointers?.length && !cv.bank?.length && !Object.keys(cv.hr || {}).length)
+    return {err:'No usable claims or exercises. Check the pasted content.',cv};
+  if (!cv.pointers?.length) delete cv.pointers;
+  if (!cv.bank?.length) delete cv.bank;
   return { cv };
 }
 
@@ -395,7 +407,7 @@ function obRender() {
   }
 }
 function naiveParse(txt) {
-  const lines = txt.split(/\n|•|●|▪/).map(s => s.replace(/\s+/g, ' ').trim()).filter(s => s.length > 35 && s.length < 260);
+  const lines = txt.split(/\n|•|●|▪/).map(s => s.replace(/\s+/g, ' ').trim()).filter(s => (s.length > 35 || (s.length >= 8 && /[a-z]/i.test(s) && /\d/.test(s))) && s.length < 260);
   return { pointers: lines.slice(0, 40).map((t, i) => ({ id: 'p' + (i + 1), s: 'Resume', t, k: 'Story, numbers, terms', q: [] })), summary: '' }
 }
 function cvPreview() { const ps = CVP(); return `<p class="muted">${ps.length} pointers found.</p><ul class="tight">${ps.slice(0, 12).map(p => `<li><span class="muted">${esc(p.s)}:</span> ${esc(p.t)}</li>`).join('')}</ul>${ps.length > 12 ? `<p class="note">…and ${ps.length - 12} more on your CV board.</p>` : ''}` }
@@ -712,7 +724,16 @@ function eoiForm() {
   <button class="pri mt" id="e_go" style="width:100%;min-height:52px">Get verdict</button><div id="e_out"></div>`);
   let jdText = ''; let catTouched = false;
   $('#e_cat').onchange = () => catTouched = true;
-  const guess = () => { if (!catTouched) $('#e_cat').value = detectCat($('#e_role').value, jdText || $('#e_jdt').value) };
+  const hint = document.createElement('small');
+  $('#e_cat').after(hint);
+  const guess = () => {
+    if (catTouched) { hint.textContent = ''; return }
+    const title = $('#e_role').value, jd = jdText || $('#e_jdt').value;
+    $('#e_cat').value = detectCat(title, jd);
+    const options = [...new Set(CATKW.filter(([,re])=>re.test((title+' '+jd.slice(0,1500)).toLowerCase())).map(([k])=>k))];
+    hint.textContent = !options.length ? 'No clear category. Brand is the default. Choose the closest match.' :
+      options.length>1 ? 'Several possible categories. Confirm the best fit in the list.' : 'Suggested from the title or description. You can change it.';
+  };
   $('#e_role').oninput = guess;
   $('#e_jd').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#e_jdm').textContent = 'Reading the JD…'; try { jdText = await readFile(f); $('#e_jdm').textContent = `Read ${jdText.split(/\s+/).length} words from ${f.name}.`; guess() } catch (er) { $('#e_jdm').textContent = er.message || 'Could not read that file.' } };
   $('#e_go').onclick = () => {
